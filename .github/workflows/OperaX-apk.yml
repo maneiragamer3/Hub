@@ -1,3 +1,4 @@
+
 name: Build OPeRaX Android APK
 
 on:
@@ -16,20 +17,21 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Baixar arquivos do repositório
+      - name: Baixar arquivos do repositorio
         uses: actions/checkout@v4
 
-      - name: Extrair operax-android-project.zip
+      - name: Extrair projeto Android
         run: |
           if [ -f "operax-android-project.zip" ]; then
             unzip -q -o operax-android-project.zip
           fi
-          if [ -f "operax-android/settings.gradle.kts" ]; then
-            echo "PROJECT_DIR=operax-android" >> $GITHUB_ENV
-          elif [ -f "settings.gradle.kts" ]; then
-            echo "PROJECT_DIR=." >> $GITHUB_ENV
+
+          if [ -f "operax-android/gradlew" ]; then
+            echo "PROJECT_DIR=operax-android" >> "$GITHUB_ENV"
+          elif [ -f "gradlew" ]; then
+            echo "PROJECT_DIR=." >> "$GITHUB_ENV"
           else
-            echo "Erro: operax-android-project.zip nao encontrado na raiz do repositorio."
+            echo "Erro: Gradle Wrapper nao encontrado."
             exit 1
           fi
 
@@ -40,12 +42,27 @@ jobs:
           java-version: '17'
 
       - name: Configurar Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Configurar Gradle 8.9
-        uses: gradle/actions/setup-gradle@v4
+        uses: android-actions/setup-android@v4
         with:
-          gradle-version: '8.9'
+          packages: ''
+
+      - name: Configurar Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Verificar ambiente Android
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
+          sdkmanager --version
+          adb version
+
+      - name: Dar permissao ao Gradle Wrapper
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: chmod +x gradlew
+
+      - name: Verificar Gradle
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: ./gradlew --version
 
       - name: Configurar assinatura do APK Release
         working-directory: ${{ env.PROJECT_DIR }}
@@ -57,6 +74,7 @@ jobs:
         run: |
           if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
             echo "$KEYSTORE_B64" | base64 --decode > operax-release.jks
+
             {
               echo "storeFile=operax-release.jks"
               echo "storePassword=$KEYSTORE_PASS"
@@ -71,6 +89,7 @@ jobs:
               -storepass operax123456 \
               -keypass operax123456 \
               -dname "CN=OPeRaX Browser, O=OPeRaX, L=Local, C=BR"
+
             {
               echo "storeFile=operax-ci-temp.jks"
               echo "storePassword=operax123456"
@@ -79,9 +98,13 @@ jobs:
             } > keystore.properties
           fi
 
-      - name: Compilar APK Debug e Release
+      - name: Compilar APK Debug
         working-directory: ${{ env.PROJECT_DIR }}
-        run: gradle testDebugUnitTest assembleDebug assembleRelease --no-daemon
+        run: ./gradlew testDebugUnitTest assembleDebug --no-daemon
+
+      - name: Compilar APK Release
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: ./gradlew assembleRelease --no-daemon
 
       - name: Publicar APK Release
         uses: actions/upload-artifact@v4
