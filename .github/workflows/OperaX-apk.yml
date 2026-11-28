@@ -20,20 +20,37 @@ jobs:
       - name: Baixar arquivos do repositorio
         uses: actions/checkout@v4
 
-      - name: Extrair projeto Android
+      - name: Extrair e localizar projeto Android
         run: |
           if [ -f "operax-android-project.zip" ]; then
             unzip -q -o operax-android-project.zip
           fi
 
-          if [ -f "operax-android/gradlew" ]; then
-            echo "PROJECT_DIR=operax-android" >> "$GITHUB_ENV"
-          elif [ -f "gradlew" ]; then
-            echo "PROJECT_DIR=." >> "$GITHUB_ENV"
-          else
-            echo "Erro: Gradle Wrapper nao encontrado."
+          PROJECT_PATH=""
+
+          while IFS= read -r file; do
+            dir="$(dirname "$file")"
+
+            if [ -f "$dir/build.gradle" ] || [ -f "$dir/build.gradle.kts" ]; then
+              PROJECT_PATH="$dir"
+              break
+            fi
+          done < <(find . -type f \( -name "settings.gradle" -o -name "settings.gradle.kts" \))
+
+          if [ -z "$PROJECT_PATH" ]; then
+            echo "Erro: projeto Gradle Android nao localizado."
+            echo "Arquivos encontrados:"
+            find . -maxdepth 5 -type f
             exit 1
           fi
+
+          if [ "$PROJECT_PATH" = "." ]; then
+            echo "PROJECT_DIR=." >> "$GITHUB_ENV"
+          else
+            echo "PROJECT_DIR=$PROJECT_PATH" >> "$GITHUB_ENV"
+          fi
+
+          echo "Projeto localizado em: $PROJECT_PATH"
 
       - name: Configurar Java 17
         uses: actions/setup-java@v4
@@ -46,23 +63,39 @@ jobs:
         with:
           packages: ''
 
-      - name: Configurar Gradle
-        uses: gradle/actions/setup-gradle@v4
-
-      - name: Verificar ambiente Android
+      - name: Instalar Android SDK necessario
         run: |
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Instalar Gradle 8.9
+        run: |
+          GRADLE_VERSION=8.9
+          GRADLE_DIR="$RUNNER_TEMP/gradle-$GRADLE_VERSION"
+
+          if [ ! -d "$GRADLE_DIR" ]; then
+            wget -q "https://services.gradle.org/distributions/gradle-$GRADLE_VERSION-bin.zip" -O "$RUNNER_TEMP/gradle.zip"
+            unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
+          fi
+
+          echo "$GRADLE_DIR/bin" >> "$GITHUB_PATH"
+
+      - name: Verificar ambiente
+        run: |
+          java -version
+          gradle --version
           sdkmanager --version
           adb version
 
-      - name: Dar permissao ao Gradle Wrapper
+      - name: Verificar projeto e Gradle Wrapper
         working-directory: ${{ env.PROJECT_DIR }}
-        run: chmod +x gradlew
-
-      - name: Verificar Gradle
-        working-directory: ${{ env.PROJECT_DIR }}
-        run: ./gradlew --version
+        run: |
+          if [ -f "gradlew" ]; then
+            chmod +x gradlew
+            echo "GRADLE_COMMAND=./gradlew" >> "$GITHUB_ENV"
+          else
+            echo "Gradle Wrapper nao encontrado. Utilizando Gradle instalado."
+            echo "GRADLE_COMMAND=gradle" >> "$GITHUB_ENV"
+          fi
 
       - name: Configurar assinatura do APK Release
         working-directory: ${{ env.PROJECT_DIR }}
@@ -100,11 +133,21 @@ jobs:
 
       - name: Compilar APK Debug
         working-directory: ${{ env.PROJECT_DIR }}
-        run: ./gradlew testDebugUnitTest assembleDebug --no-daemon
+        run: |
+          if [ -f "gradlew" ]; then
+            ./gradlew testDebugUnitTest assembleDebug --no-daemon
+          else
+            gradle testDebugUnitTest assembleDebug --no-daemon
+          fi
 
       - name: Compilar APK Release
         working-directory: ${{ env.PROJECT_DIR }}
-        run: ./gradlew assembleRelease --no-daemon
+        run: |
+          if [ -f "gradlew" ]; then
+            ./gradlew assembleRelease --no-daemon
+          else
+            gradle assembleRelease --no-daemon
+          fi
 
       - name: Publicar APK Release
         uses: actions/upload-artifact@v4
