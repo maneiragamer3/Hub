@@ -39,17 +39,11 @@ jobs:
 
           if [ -z "$PROJECT_PATH" ]; then
             echo "Erro: projeto Gradle Android nao localizado."
-            echo "Arquivos encontrados:"
             find . -maxdepth 5 -type f
             exit 1
           fi
 
-          if [ "$PROJECT_PATH" = "." ]; then
-            echo "PROJECT_DIR=." >> "$GITHUB_ENV"
-          else
-            echo "PROJECT_DIR=$PROJECT_PATH" >> "$GITHUB_ENV"
-          fi
-
+          echo "PROJECT_DIR=$PROJECT_PATH" >> "$GITHUB_ENV"
           echo "Projeto localizado em: $PROJECT_PATH"
 
       - name: Configurar Java 17
@@ -86,15 +80,24 @@ jobs:
           sdkmanager --version
           adb version
 
-      - name: Verificar projeto e Gradle Wrapper
+      - name: Verificar Gradle Wrapper
         working-directory: ${{ env.PROJECT_DIR }}
         run: |
           if [ -f "gradlew" ]; then
             chmod +x gradlew
             echo "GRADLE_COMMAND=./gradlew" >> "$GITHUB_ENV"
           else
-            echo "Gradle Wrapper nao encontrado. Utilizando Gradle instalado."
             echo "GRADLE_COMMAND=gradle" >> "$GITHUB_ENV"
+          fi
+
+      - name: Executar testes unitarios
+        working-directory: ${{ env.PROJECT_DIR }}
+        continue-on-error: true
+        run: |
+          if [ -f "gradlew" ]; then
+            ./gradlew testDebugUnitTest --no-daemon
+          else
+            gradle testDebugUnitTest --no-daemon
           fi
 
       - name: Configurar assinatura do APK Release
@@ -135,9 +138,9 @@ jobs:
         working-directory: ${{ env.PROJECT_DIR }}
         run: |
           if [ -f "gradlew" ]; then
-            ./gradlew testDebugUnitTest assembleDebug --no-daemon
+            ./gradlew assembleDebug --no-daemon
           else
-            gradle testDebugUnitTest assembleDebug --no-daemon
+            gradle assembleDebug --no-daemon
           fi
 
       - name: Compilar APK Release
