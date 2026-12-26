@@ -11,6 +11,40 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Extract Host Agent ZIP if needed
+        shell: pwsh
+        run: |
+          if (Test-Path "windows-host-agent\package.json") {
+            Write-Host "Pasta windows-host-agent ja encontrada."
+            exit 0
+          }
+          $zip = Get-ChildItem -Path . -Filter "*.zip" -Recurse |
+            Where-Object { $_.Name -like "*host-agent*" -or $_.Name -like "*darkhub*" } |
+            Select-Object -First 1
+          if (-not $zip) {
+            $zip = Get-ChildItem -Path . -Filter "*.zip" | Select-Object -First 1
+          }
+          if (-not $zip) {
+            throw "Nao encontrei a pasta windows-host-agent nem nenhum arquivo .zip no repositorio."
+          }
+          Write-Host "Extraindo $($zip.FullName)..."
+          Expand-Archive -Path $zip.FullName -DestinationPath "." -Force
+          if (-not (Test-Path "windows-host-agent\package.json")) {
+            $pkg = Get-ChildItem -Path . -Filter "package.json" -Recurse |
+              Where-Object { (Get-Content $_.FullName -Raw) -like "*darkhub-windows-host-agent*" } |
+              Select-Object -First 1
+            if ($pkg) {
+              $srcDir = Split-Path -Parent $pkg.FullName
+              if ($srcDir -ne (Join-Path $PWD "windows-host-agent")) {
+                Move-Item -Path $srcDir -Destination "windows-host-agent" -Force
+              }
+            }
+          }
+          if (-not (Test-Path "windows-host-agent\package.json")) {
+            throw "O ZIP foi extraido, mas windows-host-agent\package.json nao foi encontrado."
+          }
+          Write-Host "windows-host-agent pronto para compilacao."
+
       - name: Setup Node.js 20
         uses: actions/setup-node@v4
         with:
